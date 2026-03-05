@@ -588,21 +588,24 @@ export class GoogleAuth<T extends AuthClient = AuthClient> {
   ): Promise<JSONClient | null> {
     // First, figure out the location of the file, depending upon the OS type.
     let location = null;
-    if (this._isWindows()) {
+    if (process.env.CLOUDSDK_CONFIG) {
+      location = process.env.CLOUDSDK_CONFIG;
+    } else if (this._isWindows()) {
       // Windows
-      location = process.env['APPDATA'];
+      location = process.env['APPDATA']
+        ? path.join(process.env['APPDATA'], 'gcloud')
+        : null;
     } else {
       // Linux or Mac
       const home = process.env['HOME'];
       if (home) {
-        location = path.join(home, '.config');
+        location = path.join(home, '.config', 'gcloud');
       }
     }
     // If we found the root path, expand it.
     if (location) {
       location = path.join(
         location,
-        'gcloud',
         'application_default_credentials.json',
       );
       if (!fs.existsSync(location)) {

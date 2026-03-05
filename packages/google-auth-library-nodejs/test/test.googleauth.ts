@@ -107,6 +107,11 @@ describe('googleauth', () => {
     'gcloud',
     'application_default_credentials.json',
   );
+  const customConfigDir = path.join('/', 'custom', 'config');
+  const wellKnownPathCustomConfig = path.join(
+    customConfigDir,
+    'application_default_credentials.json',
+  );
   function createGTokenMock(body: CredentialRequest) {
     return nock('https://oauth2.googleapis.com')
       .post('/token')
@@ -121,15 +126,21 @@ describe('googleauth', () => {
     let exposeLinuxWellKnownFile: boolean;
     let createLinuxWellKnownStream: Function;
     let createWindowsWellKnownStream: Function;
+    let exposeCustomConfigWellKnownFile: boolean;
+    let createCustomConfigWellKnownStream: Function;
     beforeEach(() => {
       resetIsAvailableCache();
       auth = new GoogleAuth();
       exposeWindowsWellKnownFile = false;
       exposeLinuxWellKnownFile = false;
+      exposeCustomConfigWellKnownFile = false;
       createLinuxWellKnownStream = () => {
         throw new Error();
       };
       createWindowsWellKnownStream = () => {
+        throw new Error();
+      };
+      createCustomConfigWellKnownStream = () => {
         throw new Error();
       };
       const envVars = Object.assign({}, process.env, {
@@ -137,6 +148,7 @@ describe('googleauth', () => {
         GOOGLE_APPLICATION_CREDENTIALS: undefined,
         google_application_credentials: undefined,
         GOOGLE_CLOUD_QUOTA_PROJECT: undefined,
+        CLOUDSDK_CONFIG: undefined,
         HOME: path.join('/', 'fake', 'user'),
       });
       sandbox.stub(process, 'env').value(envVars);
@@ -147,7 +159,9 @@ describe('googleauth', () => {
         .withArgs(wellKnownPathLinux)
         .callsFake(() => exposeLinuxWellKnownFile)
         .withArgs(wellKnownPathWindows)
-        .callsFake(() => exposeWindowsWellKnownFile);
+        .callsFake(() => exposeWindowsWellKnownFile)
+        .withArgs(wellKnownPathCustomConfig)
+        .callsFake(() => exposeCustomConfigWellKnownFile);
 
       sandbox
         .stub(fs, 'createReadStream')
@@ -155,7 +169,9 @@ describe('googleauth', () => {
         .withArgs(wellKnownPathLinux)
         .callsFake(() => createLinuxWellKnownStream())
         .withArgs(wellKnownPathWindows)
-        .callsFake(() => createWindowsWellKnownStream());
+        .callsFake(() => createWindowsWellKnownStream())
+        .withArgs(wellKnownPathCustomConfig)
+        .callsFake(() => createCustomConfigWellKnownStream());
 
       sandbox
         .stub(fs, 'realpathSync')
@@ -163,6 +179,8 @@ describe('googleauth', () => {
         .withArgs(wellKnownPathLinux)
         .returnsArg(0)
         .withArgs(wellKnownPathWindows)
+        .returnsArg(0)
+        .withArgs(wellKnownPathCustomConfig)
         .returnsArg(0);
 
       sandbox
@@ -178,6 +196,8 @@ describe('googleauth', () => {
         .withArgs(wellKnownPathLinux)
         .returns(fakeStat)
         .withArgs(wellKnownPathWindows)
+        .returns(fakeStat)
+        .withArgs(wellKnownPathCustomConfig)
         .returns(fakeStat);
     });
 
@@ -203,6 +223,12 @@ describe('googleauth', () => {
     ) {
       exposeLinuxWellKnownFile = true;
       createLinuxWellKnownStream = () => fs.createReadStream(filePath);
+    }
+
+    function mockCustomConfigWellKnownFile() {
+      exposeCustomConfigWellKnownFile = true;
+      createCustomConfigWellKnownStream = () =>
+        fs.createReadStream('./test/fixtures/private2.json');
     }
 
     function nockIsGCE(opts = {universeDomain: 'my-universe.com'}) {
@@ -822,6 +848,15 @@ describe('googleauth', () => {
       const client =
         (await auth._tryGetApplicationCredentialsFromWellKnownFile()) as JWT;
       assert.strictEqual(client.email, private2JSON.client_email);
+    });
+
+    it('_tryGetApplicationCredentialsFromWellKnownFile should use CLOUDSDK_CONFIG when set', async () => {
+      process.env.CLOUDSDK_CONFIG = customConfigDir;
+      mockCustomConfigWellKnownFile();
+      const result =
+        (await auth._tryGetApplicationCredentialsFromWellKnownFile()) as JWT;
+      assert.ok(result);
+      assert.strictEqual(result.email, private2JSON.client_email);
     });
 
     it('_tryGetApplicationCredentialsFromWellKnownFile should fail on Windows when APPDATA is not defined', async () => {
